@@ -1,3 +1,12 @@
+# McMaster Virtual Standardized Patient
+
+This fork adapts OSCE-GPT for McMaster University's undergraduate MD program (Michael G. DeGroote School of Medicine):
+
+- **Cases:** 59 cases from the McMaster Clinical Skills Case Catalogue for Standardized Patients (2026-2027), covering Medical Foundations 1-4, Integration Foundation and Transition to Clerkship, plus 3 earlier practice cases (`cases.json`). Each case has a code, Foundation, title, door note and the SP script.
+- **Case selection:** filter by Foundation, search by complaint, patient name or CS number, and preview the door note before starting.
+- **Feedback** (`feedback.py`): formative, quoting the transcript, structured by the Kalamazoo Essential Elements Communication Checklist, the Calgary-Cambridge Guide (communication process and patient-perspective content), and the Serious Illness Conversation Guide for serious-news cases. It opens with feedback from the patient's point of view and invites the student's self-reflection first (BEME Guide No. 68).
+- **Model:** `gpt-6-luna` by default. Set `OPENAI_MODEL` and/or `FEEDBACK_MODEL` in `.env` to change it.
+
 # OSCE-GPT
 
 This is a natural language processing app that offers communications practice with patients across various clinical scenarios. Upon finishing the clinical scenario, the app provides AI-generated feedback and AI-generated SOAP notes at the user's request. This app is powered by Streamlit, OpenAI Whisper API, Google text-to-speech API, and GPT. 

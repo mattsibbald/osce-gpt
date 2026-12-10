@@ -1,7 +1,8 @@
 ffmpeg
 gTTS
 numpy
-openai
+openai>=1.0
+streamlit>=1.40
 openai-whisper
 pandas
 python-dotenv
@@ -9,6 +10,5 @@ PyAudio
 pydub
 requests
 SpeechRecognition
-streamlit
 transformers
 watchdog
