@@ -1,14 +1,3 @@
-ffmpeg
-gTTS
-numpy
-openai>=1.0
 streamlit>=1.40
-openai-whisper
-pandas
+openai>=1.0
 python-dotenv
-PyAudio
-pydub
-requests
-SpeechRecognition
-transformers
-watchdog

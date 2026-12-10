@@ -2,11 +2,11 @@ import streamlit as st
 import json
 import html
 
-import numpy as np
+import hashlib
+import io
 
 # OpenAI
 import openai
-from transformers import GPT2TokenizerFast
 
 # environment variables
 import os
@@ -16,11 +16,27 @@ load_dotenv()
 
 from feedback import feedback_prompt, soap_prompt
 
-client = openai.OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+
+
+def secret(name, default=None):
+    """Read a setting from the environment / .env, or from Streamlit secrets when deployed."""
+    if os.getenv(name):
+        return os.getenv(name)
+    try:
+        return st.secrets.get(name, default)
+    except Exception:
+        return default
+
+
+client = openai.OpenAI(api_key=secret("OPENAI_API_KEY"))
 # Patient model: speed matters for spoken replies. Override with OPENAI_MODEL in .env
-MODEL = os.getenv("OPENAI_MODEL", "gpt-6-luna")
+MODEL = secret("OPENAI_MODEL", "gpt-6-luna")
 # Feedback/SOAP model: defaults to the same model. Override with FEEDBACK_MODEL in .env
-FEEDBACK_MODEL = os.getenv("FEEDBACK_MODEL", MODEL)
+FEEDBACK_MODEL = secret("FEEDBACK_MODEL", MODEL)
+# Speech models (run on OpenAI's servers, so audio works from any browser)
+STT_MODEL = secret("STT_MODEL", "gpt-4o-mini-transcribe")
+TTS_MODEL = secret("TTS_MODEL", "gpt-4o-mini-tts")
+ACCESS_CODE = secret("ACCESS_CODE")  # optional: students must enter this code to use the app
 MAX_MEMORY_TOKENS = 12000  # case scripts can be up to ~8k tokens
 
 with open('cases.json') as f:
@@ -33,6 +49,16 @@ FOUNDATION_ORDER = ["Medical Foundation 1", "Medical Foundation 2", "Medical Fou
                     "Medical Foundation 4", "Integration Foundation", "Transition to Clerkship",
                     "Other practice cases"]
 
+def voice_for(key):
+    """Pick a text-to-speech voice that fits the patient's stated gender."""
+    info = case_of(key)["case_info"][:600]
+    if "she/her" in info:
+        return "coral"
+    if "he/him" in info:
+        return "ash"
+    return "alloy"
+
+
 # McMaster brand colours
 MAROON = "#7A003C"
 GOLD = "#FDBF57"
@@ -40,19 +66,8 @@ GREY = "#5E6A71"
 
 
 # ------------------------------------------------------------------ helpers
-@st.cache_resource
-def get_tokenizer():
-    return GPT2TokenizerFast.from_pretrained("gpt2")
-
-
-@st.cache_resource
-def get_whisper():
-    import whisper
-    return whisper.load_model("base")
-
-
 def n_tokens(text):
-    return len(get_tokenizer()(text)['input_ids'])
+    return len(text) // 4  # rough estimate; only used to keep memory under the limit
 
 
 def case_of(key):
@@ -114,72 +129,48 @@ def stream_to_page(prompt, model, effort="low"):
     return text
 
 
-# ------------------------------------------------------------------ patient (voice)
-class Patient:
-    def __init__(self, key):
-        import speech_recognition as sr
-        self.sr = sr
-        self.key = key
-        if not st.session_state.memory:
-            st.session_state.memory = [{"role": "system", "content": system_prompt(key)}]
-        self.r = sr.Recognizer()
+# ------------------------------------------------------------------ patient (browser audio)
+def patient_reply(text):
+    mem = st.session_state.memory
+    if not mem:
+        mem.append({"role": "system", "content": system_prompt(st.session_state.case_key)})
+    mem.append({"role": "user", "content": text})
+    # Trim the oldest turns if needed, but never the system message (the case script).
+    while sum(n_tokens(m["content"]) for m in mem) > MAX_MEMORY_TOKENS and len(mem) > 2:
+        mem.pop(1)
+    reply = client.chat.completions.create(
+        model=MODEL,
+        messages=mem,
+        reasoning_effort="none",  # no reasoning step: fastest replies
+    ).choices[0].message.content
+    mem.append({"role": "assistant", "content": reply})
+    return reply
 
-    def load_audio(self, file, rate=16000):
-        import ffmpeg
-        out, _ = (
-            ffmpeg.input('pipe:', threads=0)
-            .output("-", format="s16le", acodec="pcm_s16le", ac=1, ar=rate)
-            .run(cmd="ffmpeg", capture_stdout=True, capture_stderr=True, input=file)
-        )
-        return np.frombuffer(out, np.int16).flatten().astype(np.float32) / 32768.0
 
-    def transcribe(self, audio):
-        try:
-            return get_whisper().transcribe(self.load_audio(audio.get_wav_data()), language='en', fp16=False)['text'].strip()
-        except Exception:
-            return None
+def transcribe(audio_bytes):
+    f = io.BytesIO(audio_bytes)
+    f.name = "speech.wav"
+    return client.audio.transcriptions.create(model=STT_MODEL, file=f).text.strip()
 
-    def respond(self, text):
-        mem = st.session_state.memory
-        mem.append({"role": "user", "content": text})
-        # Trim the oldest turns if needed, but never the system message (the case script).
-        while sum(n_tokens(m["content"]) for m in mem) > MAX_MEMORY_TOKENS and len(mem) > 2:
-            mem.pop(1)
-        reply = client.chat.completions.create(
-            model=MODEL,
-            messages=mem,
-            reasoning_effort="none",  # no reasoning step: fastest replies
-        ).choices[0].message.content
-        mem.append({"role": "assistant", "content": reply})
-        return reply
 
-    def speak(self, text):
-        import io
-        import gtts
-        from pydub import AudioSegment
-        from pydub.playback import play
-        audio = io.BytesIO()
-        gtts.gTTS(text=text, lang='en', tld='ca').write_to_fp(audio)
-        audio.seek(0)
-        play(AudioSegment.from_file(audio, format="mp3"))
+def speak(text):
+    try:
+        with client.audio.speech.with_streaming_response.create(
+            model=TTS_MODEL, voice=st.session_state.get("voice", "alloy"), input=text,
+            instructions="You are a patient talking with a medical student. Speak naturally and conversationally, "
+                         "with emotion that fits what you are saying.",
+            response_format="mp3",
+        ) as r:
+            return r.read()
+    except Exception:
+        return None  # text is still shown if speech fails
 
-    def run(self):
-        with self.sr.Microphone() as source:
-            self.r.adjust_for_ambient_noise(source, duration=1)
-            source.pause_threshold = 1  # seconds of silence that end a turn
-            while st.session_state.stage == "encounter":
-                audio = self.r.listen(source)
-                text = self.transcribe(audio)
-                if not text:
-                    continue
-                st.session_state.transcript.append(("user", text))
-                with st.chat_message("user", avatar="🩺"):
-                    st.write(text)
-                reply = self.respond(text)
-                st.session_state.transcript.append(("assistant", reply))
-                with st.chat_message("assistant", avatar="🧑"):
-                    st.write(reply)
-                self.speak(reply)
+
+def student_turn(text):
+    st.session_state.transcript.append(("user", text))
+    reply = patient_reply(text)
+    st.session_state.transcript.append(("assistant", reply))
+    st.session_state.last_audio = speak(reply) if st.session_state.get("voice_on", True) else None
 
 
 # ------------------------------------------------------------------ layout pieces
@@ -290,13 +281,15 @@ def screen_select():
     key = st.selectbox(f"{len(shown)} case{'s' if len(shown) != 1 else ''}", shown, format_func=label)
     case_card(key)
     st.write("")
-    st.caption(f"**Your task:** {task_line(key)} Speak naturally; pause for about a second when you finish speaking. "
-               "Use headphones so the patient's voice isn't picked up by the microphone.")
+    st.caption(f"**Your task:** {task_line(key)} Record each question with the microphone (or type it); "
+               "the patient answers aloud. Allow microphone access when your browser asks.")
     if st.button("Start encounter", type="primary"):
         st.session_state.case_key = key
         st.session_state.stage = "encounter"
         st.session_state.memory = []
         st.session_state.transcript = []
+        st.session_state.last_digest = None
+        st.session_state.voice = voice_for(key)
         st.rerun()
 
 
@@ -313,11 +306,32 @@ def screen_encounter():
         st.caption(m["door_note"] or task_line(key))
     with top[1]:
         st.button("End encounter", type="primary", on_click=end_encounter, use_container_width=True)
-    st.info("Listening. You may begin speaking now.", icon="🎙️")
+
     for role, text in st.session_state.transcript:
         with st.chat_message(role, avatar="🩺" if role == "user" else "🧑"):
             st.write(text)
-    Patient(key).run()
+    if st.session_state.get("last_audio"):
+        st.audio(st.session_state.last_audio, format="audio/mp3", autoplay=True)
+        st.session_state.last_audio = None  # play once
+
+    st.toggle("Patient speaks aloud", key="voice_on", value=st.session_state.get("voice_on", True))
+    n = len(st.session_state.transcript)
+    audio = st.audio_input("Press the microphone, speak, then press stop", key=f"mic_{n}")
+    typed = st.chat_input("…or type your question")
+    if audio is not None:
+        data = audio.getvalue()
+        digest = hashlib.sha1(data).hexdigest()
+        if digest != st.session_state.get("last_digest"):
+            st.session_state.last_digest = digest
+            with st.spinner("Patient is thinking…"):
+                text = transcribe(data)
+                if text:
+                    student_turn(text)
+            st.rerun()
+    elif typed:
+        with st.spinner("Patient is thinking…"):
+            student_turn(typed)
+        st.rerun()
 
 
 def screen_debrief():
@@ -353,7 +367,7 @@ def screen_debrief():
 
     st.write("")
     if st.button("Practise another case"):
-        for k in ["case_key", "memory", "transcript", "feedback", "soap", "reflection"]:
+        for k in ["case_key", "memory", "transcript", "feedback", "soap", "reflection", "last_digest", "last_audio"]:
             st.session_state.pop(k, None)
         st.session_state.stage = "select"
         st.rerun()
@@ -364,6 +378,15 @@ def main():
     for k, v in {"stage": "select", "memory": [], "transcript": []}.items():
         st.session_state.setdefault(k, v)
     banner()
+    if ACCESS_CODE and not st.session_state.get("authorised"):
+        code = st.text_input("Access code", type="password", help="Ask your clinical skills preceptor for the code.")
+        if code:
+            if code.strip() == str(ACCESS_CODE).strip():
+                st.session_state.authorised = True
+                st.rerun()
+            st.error("That code isn't right.")
+        footer()
+        return
     {"select": screen_select, "encounter": screen_encounter, "debrief": screen_debrief}[st.session_state.stage]()
     footer()
 
