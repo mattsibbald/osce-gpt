@@ -213,36 +213,62 @@ def student_turn(text):
 # ------------------------------------------------------------------ layout pieces
 CSS = f"""
 <style>
-  .block-container {{ padding-top: 3.2rem; max-width: 1050px; }}
-  .mac-banner {{ background: {MAROON}; color: #fff; padding: 1.1rem 1.5rem 1rem; border-bottom: 5px solid {GOLD};
-                 border-radius: 6px; margin-bottom: 1.2rem; }}
-  .mac-banner .eyebrow {{ font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: {GOLD}; font-weight: 600; }}
-  .mac-banner h1 {{ color: #fff; font-size: 1.85rem; margin: .15rem 0 .1rem; padding: 0; font-weight: 700; }}
-  .mac-banner .sub {{ font-size: .95rem; opacity: .9; }}
-  .case-card {{ border: 1px solid #e3d9de; border-left: 6px solid {MAROON}; border-radius: 6px; padding: 1rem 1.2rem; background: #fff; }}
-  .case-card .code {{ color: {MAROON}; font-weight: 700; font-size: .85rem; letter-spacing: .04em; }}
-  .case-card h3 {{ margin: .1rem 0 .3rem; padding: 0; }}
+  @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
+  html, body, .stApp, .stMarkdown, p, li, label, h1, h2, h3, h4, h5, h6, input, textarea, button {{
+      font-family: 'Poppins', 'Helvetica Neue', Arial, sans-serif !important; }}
+  .block-container {{ padding-top: 2.4rem; max-width: 1050px; }}
+
+  /* Banner: Heritage Maroon band, Heritage Gold accent (McMaster brand, 2024) */
+  .mac-banner {{ position: relative; display: flex; align-items: center; justify-content: space-between; gap: 1.5rem;
+                 background: {MAROON}; color: #fff; padding: 1.35rem 1.75rem 1.35rem 2rem; margin-bottom: 1.6rem;
+                 border-radius: 2px; overflow: hidden; }}
+  .mac-banner::before {{ content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: {GOLD}; }}
+  .mac-banner::after {{ content: ""; position: absolute; right: -60px; top: -60px; width: 220px; height: 220px;
+                        border-radius: 50%; border: 28px solid rgba(253,191,87,.10); }}
+  .mac-banner .brand {{ position: relative; z-index: 1; }}
+  .mac-banner .eyebrow {{ font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: {GOLD}; font-weight: 600; }}
+  .mac-banner h1 {{ color: #fff; font-size: 1.75rem; line-height: 1.2; margin: .3rem 0 .2rem; padding: 0; font-weight: 600; letter-spacing: -.01em; }}
+  .mac-banner .sub {{ font-size: .9rem; color: rgba(255,255,255,.82); font-weight: 400; }}
+  .mac-account {{ position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-start;
+                  gap: .4rem; text-align: left; padding-left: 1.25rem; border-left: 1px solid rgba(255,255,255,.22); }}
+  .mac-account .who {{ font-size: .72rem; color: rgba(255,255,255,.7); line-height: 1.3; }}
+  .mac-account .who b {{ display: block; color: #fff; font-weight: 500; font-size: .8rem; }}
+  .mac-account a.signout {{ font-size: .76rem; font-weight: 500; color: #fff !important; text-decoration: none !important;
+                            border: 1px solid rgba(255,255,255,.45); border-radius: 999px; padding: .2rem .8rem; }}
+  .mac-account a.signout:hover {{ background: rgba(255,255,255,.12); border-color: {GOLD}; }}
+  @media (max-width: 640px) {{ .mac-banner {{ flex-direction: column; align-items: flex-start; }}
+                               .mac-account {{ border-left: 0; padding-left: 0; }} }}
+
+  .case-card {{ border: 1px solid #e6dde2; border-left: 6px solid {MAROON}; border-radius: 2px; padding: 1rem 1.2rem; background: #fff; }}
+  .case-card .code {{ color: {MAROON}; font-weight: 600; font-size: .8rem; letter-spacing: .06em; }}
+  .case-card h3 {{ margin: .1rem 0 .3rem; padding: 0; font-weight: 600; }}
   .case-card .setting {{ color: {GREY}; font-size: .9rem; margin-bottom: .6rem; }}
-  .case-card .door {{ background: #faf6f8; border-radius: 4px; padding: .7rem .9rem; margin: .5rem 0 .7rem; }}
-  .badge {{ display: inline-block; font-size: .75rem; font-weight: 600; padding: .15rem .55rem; border-radius: 999px;
+  .case-card .door {{ background: #faf6f8; border-radius: 2px; padding: .7rem .9rem; margin: .5rem 0 .7rem; }}
+  .badge {{ display: inline-block; font-size: .72rem; font-weight: 600; padding: .15rem .6rem; border-radius: 999px;
             margin-right: .35rem; background: #f3e6ec; color: {MAROON}; }}
-  .badge.gold {{ background: #fff3d9; color: #7a5200; }}
+  .badge.gold {{ background: #fff3d9; color: #6b4700; }}
   /* Hide the hosting toolbar (Share, star, edit, GitHub/fork icons) */
   [data-testid="stToolbar"], [data-testid="stToolbarActions"], [data-testid="stHeaderActionElements"],
   .stAppDeployButton, #MainMenu, header [data-testid="stDecoration"] {{ display: none !important; visibility: hidden !important; }}
   header[data-testid="stHeader"] {{ background: transparent; }}
-  .mac-footer {{ color: {GREY}; font-size: .78rem; margin-top: 2.5rem; border-top: 1px solid #eee; padding-top: .6rem; }}
+  .mac-footer {{ color: {GREY}; font-size: .76rem; margin-top: 2.5rem; border-top: 1px solid #eee; padding-top: .6rem; }}
 </style>
 """
 
 
-def banner():
+def banner(email=None):
     st.markdown(CSS, unsafe_allow_html=True)
+    account = ""
+    if email:
+        account = (f'<div class="mac-account"><div class="who">Signed in as<b>{html.escape(email)}</b></div>'
+                   '<a class="signout" href="/auth/logout" target="_top">Sign out</a></div>')
     st.markdown(
         f"""<div class="mac-banner">
-              <div class="eyebrow">McMaster University · Michael G. DeGroote School of Medicine</div>
-              <h1>Virtual Standardized Patient</h1>
-              <div class="sub">Undergraduate MD Program · Clinical Skills practice</div>
+              <div class="brand">
+                <div class="eyebrow">McMaster University · Michael G. DeGroote School of Medicine</div>
+                <h1>Virtual Standardized Patient</h1>
+                <div class="sub">Undergraduate MD Program · Clinical Skills practice</div>
+              </div>{account}
             </div>""",
         unsafe_allow_html=True,
     )
@@ -417,14 +443,11 @@ def main():
     st.set_page_config(page_title="McMaster Virtual SP", page_icon="🩺", layout="centered")
     for k, v in {"stage": "select", "memory": [], "transcript": []}.items():
         st.session_state.setdefault(k, v)
-    banner()
+    signed_in = google_auth_configured() and st.user.get("is_logged_in", False)
+    banner(st.user.get("email") if signed_in else None)
     if not sign_in_gate():
         footer()
         return
-    if google_auth_configured() and st.user.get("is_logged_in", False):
-        with st.sidebar:
-            st.caption(f"Signed in as {st.user.get('email')}")
-            st.button("Sign out", on_click=st.logout)
     {"select": screen_select, "encounter": screen_encounter, "debrief": screen_debrief}[st.session_state.stage]()
     footer()
 
