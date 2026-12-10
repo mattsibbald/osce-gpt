@@ -1,7 +1,7 @@
 ffmpeg
 gTTS
 numpy
-openai
+openai>=1.0
 openai-whisper
 pandas
 python-dotenv

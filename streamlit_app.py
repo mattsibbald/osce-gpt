@@ -24,7 +24,9 @@ import os
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 from dotenv import load_dotenv
 load_dotenv()
-openai.api_key = os.getenv("OPENAI_API_KEY")
+client = openai.OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+# Model for the patient, feedback and SOAP notes; override with OPENAI_MODEL in .env
+MODEL = os.getenv("OPENAI_MODEL", "gpt-6.2-sol")
 
 
 with open('cases.json') as f:
@@ -38,7 +40,7 @@ class Patient:
         self.memory = [{"role": "system", "content": instructions}]
         self.tokenizer = GPT2TokenizerFast.from_pretrained("gpt2")
         self.tokens = len(self.tokenizer(instructions)['input_ids'])
-        self.max_tokens = 12000  # case scripts can be up to ~7k tokens; gpt-3.5-turbo has a 16k context
+        self.max_tokens = 12000  # case scripts can be up to ~7k tokens
         self.r = sr.Recognizer()
         self.model = whisper.load_model("base")
         self.history = []
@@ -70,22 +72,18 @@ class Patient:
 
     def generate_response(self, prompt):
         self.update_memory("user", prompt)
-        response = openai.ChatCompletion.create(
-            model="gpt-3.5-turbo",
-            # model='gpt-4',
+        response = client.chat.completions.create(
+            model=MODEL,
             messages=self.memory,
-            temperature=0.5,
-            top_p=1,)['choices'][0]['message']['content']
+            reasoning_effort="low",  # keep spoken replies quick
+        ).choices[0].message.content
         self.update_memory("assistant", response)
         return response
 
     def generate_response_stream(self, memory):
-        response = openai.ChatCompletion.create(
-            # model="gpt-3.5-turbo",
-            model='gpt-4',
+        response = client.chat.completions.create(
+            model=MODEL,
             messages=memory,
-            temperature=0.5,
-            top_p=1,
             stream=True)
         return response
 
@@ -149,7 +147,7 @@ class Patient:
                 full_response = ''
                 for word in stream:
                     try:
-                        next_word = word['choices'][0]['delta']['content']
+                        next_word = word.choices[0].delta.content or ''
                         full_response += next_word
                         t.write(full_response)
                     except:
@@ -166,7 +164,7 @@ class Patient:
                 full_response = ''
                 for word in stream:
                     try:
-                        next_word = word['choices'][0]['delta']['content']
+                        next_word = word.choices[0].delta.content or ''
                         full_response += next_word
                         t.write(full_response)
                     except:
@@ -186,8 +184,9 @@ def update_history(prompt):
     st.session_state.history.append(prompt)
     tokens = len(TOKENIZER('\n'.join(st.session_state.history))['input_ids'])
     max_tokens = 8000
-    while tokens > max_tokens:
+    while tokens > max_tokens and st.session_state.history:
         st.session_state.history.pop(0)
+        tokens = len(TOKENIZER('\n'.join(st.session_state.history))['input_ids'])
 
 def create_prompt(cases, option):
     instructions = f"Instructions: You are a patient talking to a physician. Use the provided context to answer the physician. Do not give too much away unless asked. You may use creativity in your answers.\n\nContext:{cases[option.strip().lower()][0]['case_info']}"
@@ -208,7 +207,7 @@ def create_prompt(cases, option):
 
 def main():
     st.title('OSCE-GPT')
-    st.caption('Powered by Whisper, GPT-4, and Google text-to-speech.')
+    st.caption('Powered by Whisper, OpenAI GPT, and Google text-to-speech.')
     st.caption('By [Eddie Guo](https://tig3r66.github.io/)')
 
     if 'history' not in st.session_state:
