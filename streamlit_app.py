@@ -26,7 +26,7 @@ from dotenv import load_dotenv
 load_dotenv()
 client = openai.OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 # Model for the patient, feedback and SOAP notes; override with OPENAI_MODEL in .env
-MODEL = os.getenv("OPENAI_MODEL", "gpt-6.2-sol")
+MODEL = os.getenv("OPENAI_MODEL", "gpt-6.1-terra")  # fast model; speed matters for spoken replies
 
 
 with open('cases.json') as f:
@@ -75,7 +75,7 @@ class Patient:
         response = client.chat.completions.create(
             model=MODEL,
             messages=self.memory,
-            reasoning_effort="low",  # keep spoken replies quick
+            reasoning_effort="none",  # no reasoning step: fastest replies
         ).choices[0].message.content
         self.update_memory("assistant", response)
         return response
@@ -84,6 +84,7 @@ class Patient:
         response = client.chat.completions.create(
             model=MODEL,
             messages=memory,
+            reasoning_effort="low",
             stream=True)
         return response
 
