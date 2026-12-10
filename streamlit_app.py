@@ -190,6 +190,10 @@ CSS = f"""
   .badge {{ display: inline-block; font-size: .75rem; font-weight: 600; padding: .15rem .55rem; border-radius: 999px;
             margin-right: .35rem; background: #f3e6ec; color: {MAROON}; }}
   .badge.gold {{ background: #fff3d9; color: #7a5200; }}
+  /* Hide the hosting toolbar (Share, star, edit, GitHub/fork icons) */
+  [data-testid="stToolbar"], [data-testid="stToolbarActions"], [data-testid="stHeaderActionElements"],
+  .stAppDeployButton, #MainMenu, header [data-testid="stDecoration"] {{ display: none !important; visibility: hidden !important; }}
+  header[data-testid="stHeader"] {{ background: transparent; }}
   .mac-footer {{ color: {GREY}; font-size: .78rem; margin-top: 2.5rem; border-top: 1px solid #eee; padding-top: .6rem; }}
 </style>
 """
@@ -209,10 +213,9 @@ def banner():
 
 def footer():
     st.markdown(
-        f"""<div class="mac-footer">Cases adapted from the McMaster Clinical Skills Case Catalogue for Standardized
+        """<div class="mac-footer">Cases adapted from the McMaster Clinical Skills Case Catalogue for Standardized
         Patients (2026-2027). Feedback draws on the Kalamazoo Essential Elements, the Calgary-Cambridge Guide and the
-        Serious Illness Conversation Guide. AI-generated practice only; not an assessment. Model: {html.escape(MODEL)}.
-        Built on <a href="https://github.com/tig3r66/osce-gpt">OSCE-GPT</a> by Eddie Guo.</div>""",
+        Serious Illness Conversation Guide. AI-generated practice only; not an assessment.</div>""",
         unsafe_allow_html=True,
     )
 
