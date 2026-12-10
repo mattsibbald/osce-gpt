@@ -1,0 +1,10 @@
+[theme]
+# McMaster brand: Heritage Maroon and Heritage Gold
+primaryColor = "#7A003C"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F7F1F4"
+textColor = "#1F1F1F"
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"
