@@ -38,7 +38,7 @@ class Patient:
         self.memory = [{"role": "system", "content": instructions}]
         self.tokenizer = GPT2TokenizerFast.from_pretrained("gpt2")
         self.tokens = len(self.tokenizer(instructions)['input_ids'])
-        self.max_tokens = 4000
+        self.max_tokens = 12000  # case scripts can be up to ~7k tokens; gpt-3.5-turbo has a 16k context
         self.r = sr.Recognizer()
         self.model = whisper.load_model("base")
         self.history = []
@@ -98,8 +98,9 @@ class Patient:
     def update_memory(self, role, content):
         self.memory.append({"role": role, "content": content})
         self.tokens += len(self.tokenizer(content)['input_ids'])
-        while self.tokens > self.max_tokens:
-            popped = self.memory.pop(0)
+        # Trim the oldest conversation turns, but never the system message (the case script).
+        while self.tokens > self.max_tokens and len(self.memory) > 2:
+            popped = self.memory.pop(1)
             self.tokens -= len(self.tokenizer(popped['content'])['input_ids'])
 
     def main(self):
