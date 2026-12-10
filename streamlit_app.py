@@ -37,6 +37,43 @@ FEEDBACK_MODEL = secret("FEEDBACK_MODEL", MODEL)
 STT_MODEL = secret("STT_MODEL", "gpt-4o-mini-transcribe")
 TTS_MODEL = secret("TTS_MODEL", "gpt-4o-mini-tts")
 ACCESS_CODE = secret("ACCESS_CODE")  # optional: students must enter this code to use the app
+# Google sign-in (MedPortal): used when an [auth] section is set in Streamlit secrets.
+ALLOWED_DOMAINS = [d.strip().lower().lstrip("@") for d in str(secret("ALLOWED_EMAIL_DOMAINS", "medportal.ca")).split(",") if d.strip()]
+ALLOWED_EMAILS = [e.strip().lower() for e in str(secret("ALLOWED_EMAILS", "")).split(",") if e.strip()]
+
+
+def google_auth_configured():
+    try:
+        return "auth" in st.secrets
+    except Exception:
+        return False
+
+
+def email_allowed(email):
+    email = (email or "").lower()
+    return email in ALLOWED_EMAILS or any(email.endswith("@" + d) for d in ALLOWED_DOMAINS)
+
+
+def sign_in_gate():
+    """Return True if the user may use the app; otherwise draw the sign-in screen and return False."""
+    if google_auth_configured():
+        if not st.user.get("is_logged_in", False):
+            st.markdown("Sign in with your **MedPortal** Google account (@medportal.ca) to continue.")
+            st.button("Sign in with MedPortal", type="primary", on_click=st.login, args=("google",))
+            return False
+        if not email_allowed(st.user.get("email")):
+            st.error(f"{st.user.get('email')} isn't a MedPortal account. Please sign in with your @medportal.ca account.")
+            st.button("Sign out", on_click=st.logout)
+            return False
+    if ACCESS_CODE and not st.session_state.get("authorised"):
+        code = st.text_input("Access code", type="password", help="Ask your clinical skills preceptor for the code.")
+        if code:
+            if code.strip() == str(ACCESS_CODE).strip():
+                st.session_state.authorised = True
+                st.rerun()
+            st.error("That code isn't right.")
+        return False
+    return True
 MAX_MEMORY_TOKENS = 12000  # case scripts can be up to ~8k tokens
 
 with open('cases.json') as f:
@@ -381,15 +418,13 @@ def main():
     for k, v in {"stage": "select", "memory": [], "transcript": []}.items():
         st.session_state.setdefault(k, v)
     banner()
-    if ACCESS_CODE and not st.session_state.get("authorised"):
-        code = st.text_input("Access code", type="password", help="Ask your clinical skills preceptor for the code.")
-        if code:
-            if code.strip() == str(ACCESS_CODE).strip():
-                st.session_state.authorised = True
-                st.rerun()
-            st.error("That code isn't right.")
+    if not sign_in_gate():
         footer()
         return
+    if google_auth_configured() and st.user.get("is_logged_in", False):
+        with st.sidebar:
+            st.caption(f"Signed in as {st.user.get('email')}")
+            st.button("Sign out", on_click=st.logout)
     {"select": screen_select, "encounter": screen_encounter, "debrief": screen_debrief}[st.session_state.stage]()
     footer()
 
